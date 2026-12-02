@@ -1,0 +1,13 @@
+ index.html              |  27 [32m++[m[31m--[m
+ js/api.js               | 148 [32m++++++++++[m[31m--------[m
+ js/utils.js             | 361 [32m+++++++++++[m[31m--------------------------------[m
+ pages/admin.html        | 248 [32m+++++++++++++++[m[31m---------------[m
+ pages/bookings.html     | 272 [32m+++++[m[31m----------------------------[m
+ pages/css/style.css     | 398 [32m+++[m[31m---------------------------------------------[m
+ pages/dashboard.html    | 388 [32m+++++++++[m[31m-------------------------------------[m
+ pages/login.html        | 232 [32m+[m[31m---------------------------[m
+ pages/movie-detail.html | 229 [32m++++++++++[m[31m------------------[m
+ pages/movies.html       |  45 [32m++++[m[31m--[m
+ pages/register.html     | 141 [32m+[m[31m----------------[m
+ pages/theaters.html     |  28 [32m++[m[31m--[m
+ 12 files changed, 583 insertions(+), 1934 deletions(-)
