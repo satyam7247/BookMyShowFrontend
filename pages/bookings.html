@@ -351,10 +351,10 @@
         });
 
         async function cancelBooking(id) {
-            if (!confirm('Cancel this booking? If it is paid and the show has not started, a full refund will be requested.')) return;
+            if (!confirm('Cancel this booking? A cancellation fee will be deducted, and the remaining eligible amount will be requested as a refund.')) return;
             try {
                 await BookingAPI.cancel(id);
-                showToast('Booking cancelled. Any eligible refund has been requested.', 'success');
+                showToast('Booking cancelled. The eligible refund, after the cancellation fee, has been requested.', 'success');
                 loadBookings();
             } catch (e) {
                 showToast(e.message || 'Could not cancel booking', 'error');

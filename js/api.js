@@ -92,7 +92,8 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = API_TIMEOUT_MS) {
     }
     const method = (options.method || 'GET').toUpperCase();
     const endpoint = getApiEndpoint(url);
-    const isPublicAuthRequest = method === 'POST' && /^\/users\/(?:login|register)$/.test(endpoint);
+    const isPublicAuthRequest = method === 'POST'
+        && /^\/users\/(?:login|register|password-reset\/(?:request|confirm))$/.test(endpoint);
     if (accessToken && !headers.has('Authorization')
         && !isPublicCatalogRead(url, method) && !isPublicAuthRequest) {
         headers.set('Authorization', `Bearer ${accessToken}`);
@@ -276,6 +277,8 @@ const UserAPI = {
     getAll: () => apiGet('/users'),
     login: (data) => apiPost('/users/login', data),
     register: (data) => apiPost('/users/register', data),
+    requestPasswordReset: (data) => apiPost('/users/password-reset/request', data),
+    confirmPasswordReset: (data) => apiPost('/users/password-reset/confirm', data),
     getById: (id) => apiGet(`/users/${id}`),
     update: (id, data) => apiPut(`/users/${id}`, data),
     logout: () => apiPost('/users/logout', {})
