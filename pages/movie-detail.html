@@ -270,24 +270,22 @@
 
             const startMin = timeToMinutes(show?.startTime);
             const endMin = timeToMinutes(show?.endTime);
-            const duration = (show?.movie?.durationMinutes || 180);
-            // Delivery window: show start -> show end (ya start + duration, jo bhi chhota ho)
-            let windowEnd = endMin != null ? endMin : (startMin != null ? startMin + duration : null);
-            if (startMin == null || windowEnd == null || windowEnd <= startMin) {
-                windowEnd = startMin != null ? startMin + duration : null;
-            }
-            if (startMin == null || windowEnd == null) {
-                // Fallback: agar time parse na ho paye toh default slots
-                ['Show Start', 'Interval', 'Climax se pehle'].forEach(label => {
-                    const opt = document.createElement('option');
-                    opt.value = label;
-                    opt.textContent = label;
-                    sel.appendChild(opt);
-                });
+            const configuredDuration = Number(show?.movie?.durationMinutes);
+            const duration = configuredDuration > 0 ? configuredDuration : 180;
+            if (startMin == null) {
+                const opt = document.createElement('option');
+                opt.value = '';
+                opt.textContent = 'Show time unavailable';
+                opt.disabled = true;
+                sel.appendChild(opt);
                 return;
             }
 
-            // Show start pe + har 15 min ka slot, movie ke andar hi tak
+            // Use the selected show window. Roll an end time after midnight into the next day.
+            let windowEnd = endMin == null ? startMin + duration : endMin;
+            if (endMin != null && windowEnd <= startMin) windowEnd += 24 * 60;
+            if (windowEnd <= startMin || windowEnd - startMin > 24 * 60) windowEnd = startMin + duration;
+
             const slotOption = (value, label) => {
                 const opt = document.createElement('option');
                 opt.value = value;
@@ -295,13 +293,10 @@
                 sel.appendChild(opt);
             };
 
-            slotOption(`${minutesToLabel(startMin)}`, `${minutesToLabel(startMin)} — Show start par`);
-            for (let t = startMin + 15; t < windowEnd; t += 15) {
-                slotOption(`${minutesToLabel(t)}`, minutesToLabel(t));
+            // Offer 15-minute choices from show start, stopping before show end.
+            for (let t = startMin; t < windowEnd; t += 15) {
+                slotOption(minutesToLabel(t), minutesToLabel(t));
             }
-            // Last option: interval highlight (approx middle)
-            const intervalMin = startMin + Math.floor((windowEnd - startMin) / 2 / 15) * 15;
-            slotOption(`${minutesToLabel(intervalMin)} (interval)`, `${minutesToLabel(intervalMin)} — Interval ke around`);
         }
 
         function getSelectedDeliveryTime() {
