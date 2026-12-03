@@ -97,7 +97,7 @@
       async function loadMovies() {
         showLoading("movies-grid");
         try {
-          allMovies = await MovieAPI.getAll();
+          allMovies = sortMoviesNewestFirst(await MovieAPI.getAll());
           await renderMovies(allMovies);
           populateFilters();
         } catch (e) {

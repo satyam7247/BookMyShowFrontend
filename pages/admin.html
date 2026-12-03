@@ -399,7 +399,7 @@
 
         async function loadMovies() {
             try {
-                const movies = await MovieAPI.getAll();
+                const movies = sortMoviesNewestFirst(await MovieAPI.getAll());
                 const statEl = document.getElementById('stat-movies');
                 if (statEl) statEl.textContent = movies ? movies.length : 0;
 

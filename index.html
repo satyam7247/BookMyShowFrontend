@@ -95,7 +95,7 @@
       async function loadMovies() {
         showLoading("movies-grid");
         try {
-          allMovies = await MovieAPI.getAll();
+          allMovies = sortMoviesNewestFirst(await MovieAPI.getAll());
           visibleMovies = allMovies;
           await renderMovies(visibleMovies);
           await startHeroSlideshow(allMovies);

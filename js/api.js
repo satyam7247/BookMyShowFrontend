@@ -20,8 +20,11 @@ function resolveApiBase() {
 const API = resolveApiBase();
 const PUBLIC_CATALOG_ENDPOINT_PATTERN =
     /^\/(?:cities|movies(?:\/\d+)?|theaters(?:\/city\/\d+)?|screens(?:\/\d+|\/theater\/\d+)?|seats\/screen\/\d+|shows(?:\/movie\/\d+)?)$/;
+// Only cache relatively stable catalog data. Availability, shows, and seat data
+// must stay live so a cached response can never offer already-booked seats.
+const CACHEABLE_CATALOG_ENDPOINT_PATTERN = /^\/(?:cities|movies(?:\/\d+)?|theaters(?:\/city\/\d+)?)$/;
 const PUBLIC_CATALOG_CACHE_PREFIX = `bms-public-catalog:${API}:`;
-const PUBLIC_CATALOG_CACHE_TTL_MS = 60 * 1000;
+const PUBLIC_CATALOG_CACHE_TTL_MS = 5 * 60 * 1000;
 const PUBLIC_CATALOG_CACHE_MAX_CHARS = 200000;
 
 function getApiEndpoint(url) {
@@ -35,7 +38,7 @@ function isPublicCatalogRead(url, method = 'GET') {
 }
 
 function readPublicCatalogCache(endpoint) {
-    if (!PUBLIC_CATALOG_ENDPOINT_PATTERN.test(endpoint) || typeof sessionStorage === 'undefined') {
+    if (!CACHEABLE_CATALOG_ENDPOINT_PATTERN.test(endpoint) || typeof sessionStorage === 'undefined') {
         return { hit: false };
     }
 
@@ -54,7 +57,7 @@ function readPublicCatalogCache(endpoint) {
 }
 
 function writePublicCatalogCache(endpoint, data) {
-    if (!PUBLIC_CATALOG_ENDPOINT_PATTERN.test(endpoint) || typeof sessionStorage === 'undefined') return;
+    if (!CACHEABLE_CATALOG_ENDPOINT_PATTERN.test(endpoint) || typeof sessionStorage === 'undefined') return;
     try {
         const serialized = JSON.stringify({ savedAt: Date.now(), data });
         if (serialized.length <= PUBLIC_CATALOG_CACHE_MAX_CHARS) {

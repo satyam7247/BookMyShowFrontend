@@ -9,6 +9,23 @@ function escapeHtml(value) {
     })[character]);
 }
 
+// Movie IDs are generated when an admin adds a movie, so descending IDs put
+// the newest additions first while preserving the original order if IDs are absent.
+function sortMoviesNewestFirst(movies) {
+    if (!Array.isArray(movies)) return [];
+    return movies
+        .map((movie, index) => ({ movie, index, id: Number(movie?.id) }))
+        .sort((a, b) => {
+            const aHasId = Number.isSafeInteger(a.id) && a.id > 0;
+            const bHasId = Number.isSafeInteger(b.id) && b.id > 0;
+            if (aHasId && bHasId) return b.id - a.id;
+            if (aHasId) return -1;
+            if (bHasId) return 1;
+            return a.index - b.index;
+        })
+        .map(({ movie }) => movie);
+}
+
 function showToast(message, type = 'info') {
     let container = document.querySelector('.toast-container');
     if (!container) {

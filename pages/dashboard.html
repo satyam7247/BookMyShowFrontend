@@ -164,7 +164,7 @@
             try {
                 const moviesResult = await moviesRequest;
                 if (moviesResult.error) throw moviesResult.error;
-                const movies = moviesResult.movies;
+                const movies = sortMoviesNewestFirst(moviesResult.movies);
                 if (!movies || movies.length === 0) {
                     showEmpty('dashboard-movies', 'No movies currently showing');
                 } else {
