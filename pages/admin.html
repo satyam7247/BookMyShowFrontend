@@ -277,7 +277,7 @@
                     <div class="stat-icon" aria-hidden="true"><i class="fa-solid fa-circle-check"></i></div>
                     <div class="stat-info">
                         <div class="stat-value" id="confirmed-bookings">0</div>
-                        <div class="stat-label">Confirmed</div>
+                        <div class="stat-label">Paid / Confirmed</div>
                     </div>
                 </div>
                 <div class="stat-card">
@@ -287,27 +287,42 @@
                         <div class="stat-label">Pending</div>
                     </div>
                 </div>
+                <div class="stat-card">
+                    <div class="stat-icon" aria-hidden="true"><i class="fa-solid fa-ban"></i></div>
+                    <div class="stat-info">
+                        <div class="stat-value" id="cancelled-bookings">0</div>
+                        <div class="stat-label">Cancelled / Refunded</div>
+                    </div>
+                </div>
             </div>
 
             <div class="form-card" style="margin-bottom:1.25rem;">
-                <h3 style="font-family:'Outfit',sans-serif; margin-bottom:1rem; color:var(--text-main);">Booking History</h3>
+                <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:1rem; flex-wrap:wrap; margin-bottom:1rem;">
+                    <div>
+                        <h3 style="font-family:'Outfit',sans-serif; margin-bottom:0.35rem; color:var(--text-main);">Booking & Cancellation History</h3>
+                        <p style="color:var(--text-muted); font-size:0.85rem; margin:0;">Cancellations stay visible until 24 hours after the show ends. Older entries are hidden from this panel.</p>
+                    </div>
+                    <button class="btn btn-sm btn-outline" type="button" onclick="loadBookingsHistory()"><i class="fa-solid fa-rotate"></i> Refresh</button>
+                </div>
                 <div style="display:flex; gap:1rem; flex-wrap:wrap; align-items:flex-end;">
                     <div class="form-group" style="flex:2;min-width:220px;margin:0;">
-                        <label>Search User</label>
-                        <input type="search" id="booking-user-search" placeholder="Name or email" oninput="searchBookingsByUser()">
+                        <label>Search bookings</label>
+                        <input type="search" id="booking-user-search" placeholder="User, email, phone, movie, theater or booking ID" oninput="applyBookingFilters()">
                     </div>
                     <div class="form-group" style="flex:1;min-width:160px;margin:0;">
-                        <label>Status</label>
-                        <select id="booking-status-filter" onchange="loadBookingsHistory()">
+                        <label>Payment / booking status</label>
+                        <select id="booking-status-filter" onchange="applyBookingFilters()">
                             <option value="">All Statuses</option>
-                            <option value="CONFIRMED">Confirmed</option>
+                            <option value="PAID">Paid</option>
                             <option value="PENDING">Pending</option>
+                            <option value="REFUNDED">Refunded</option>
+                            <option value="REFUND_PENDING">Refund pending</option>
                             <option value="CANCELLED">Cancelled</option>
                         </select>
                     </div>
                     <div class="form-group" style="flex:1;min-width:160px;margin:0;">
                         <label>Date Range</label>
-                        <select id="booking-date-filter" onchange="loadBookingsHistory()">
+                        <select id="booking-date-filter" onchange="applyBookingFilters()">
                             <option value="">All Dates</option>
                             <option value="today">Today</option>
                             <option value="week">Last 7 Days</option>
@@ -744,66 +759,8 @@
 
         // ===== BOOKINGS HISTORY =====
         let allBookings = [];
-
-        async function loadBookingsHistory() {
-            try {
-                allBookings = await BookingAPI.getAll();
-                if (!Array.isArray(allBookings)) throw new Error('Booking history response is invalid.');
-
-                // Apply filters
-                let filteredBookings = allBookings.slice();
-                
-                const statusFilter = document.getElementById('booking-status-filter')?.value;
-                if (statusFilter) {
-                    filteredBookings = filteredBookings.filter(b => (b.paymentStatus || b.status) === statusFilter);
-                }
-
-                const dateFilter = document.getElementById('booking-date-filter')?.value;
-                if (dateFilter) {
-                    const now = new Date();
-                    filteredBookings = filteredBookings.filter(b => {
-                        const bookingDate = new Date(b.bookedAt || b.createdAt || b.bookingDate || b.createdDate);
-                        if (dateFilter === 'today') return bookingDate.toDateString() === now.toDateString();
-                        const age = now - bookingDate;
-                        if (!Number.isFinite(age) || age < 0) return false;
-                        if (dateFilter === 'week') return age <= 7 * 24 * 60 * 60 * 1000;
-                        if (dateFilter === 'month') return age <= 30 * 24 * 60 * 60 * 1000;
-                        return true;
-                    });
-                }
-
-                // Update stats
-                updateBookingStats(allBookings);
-                
-                // Render table
-                renderBookingsTable(filteredBookings);
-            } catch (e) {
-                console.error('Error loading bookings', e);
-                showToast(`Could not load bookings: ${e.message}`, 'error');
-            }
-        }
-
-        function updateBookingStats(bookings) {
-            const today = new Date().toDateString();
-            const totalBookings = bookings.length;
-            const todayBookings = bookings.filter(b => {
-                const date = new Date(b.createdAt || b.bookingDate || b.bookedAt || 0);
-                return !isNaN(date) && date.toDateString() === today;
-            }).length;
-            const confirmedBookings = bookings.filter(b => (b.paymentStatus || b.status) === 'CONFIRMED').length;
-            const pendingBookings = bookings.filter(b => (b.paymentStatus || b.status || 'PENDING') === 'PENDING').length;
-
-            const stats = {
-                'total-bookings': totalBookings,
-                'today-bookings': todayBookings,
-                'confirmed-bookings': confirmedBookings,
-                'pending-bookings': pendingBookings
-            };
-            Object.entries(stats).forEach(([id, value]) => {
-                const el = document.getElementById(id);
-                if (el) el.textContent = value;
-            });
-        }
+        let bookingExpiryTimer = null;
+        let bookingRefreshTimer = null;
 
         function formatBookingSeats(seats) {
             if (!seats) return 'N/A';
@@ -812,150 +769,198 @@
             }
             return seats;
         }
+        // Enhanced history renderer overrides the legacy table functions above.
+        function getBookingPaymentStatus(booking) {
+            const state = String(booking?.status || booking?.paymentStatus || 'PENDING').toUpperCase();
+            if (state === 'CANCELLED') {
+                if (booking.razorpayRefundId) return 'REFUNDED';
+                if (booking.razorpayPaymentId) return 'REFUND_PENDING';
+                return 'CANCELLED';
+            }
+            if (booking.razorpayPaymentId || state === 'CONFIRMED') return 'PAID';
+            return state === 'PENDING' ? 'PENDING' : state;
+        }
+
+        function getBookingDate(booking) {
+            const value = booking?.bookedAt || booking?.createdAt || booking?.bookingDate || booking?.createdDate;
+            const date = value ? new Date(value) : null;
+            return date && !Number.isNaN(date.getTime()) ? date : null;
+        }
+
+        function formatAdminDate(value) {
+            if (!value) return 'N/A';
+            const date = new Date(value);
+            return Number.isNaN(date.getTime()) ? 'N/A' : `${date.toLocaleDateString()} ${date.toLocaleTimeString()}`;
+        }
+
+        async function loadBookingsHistory(options = {}) {
+            try {
+                const response = await BookingAPI.getAll();
+                if (!Array.isArray(response)) throw new Error('Booking history response is invalid.');
+                allBookings = response;
+                applyBookingFilters();
+                scheduleBookingHistoryExpiry();
+                if (!bookingRefreshTimer) {
+                    bookingRefreshTimer = setInterval(() => {
+                        if (document.visibilityState === 'visible') {
+                            loadBookingsHistory({ silent: true }).catch(error => console.warn('Booking history refresh failed.', error));
+                        }
+                    }, 60 * 1000);
+                }
+            } catch (error) {
+                console.error('Error loading bookings', error);
+                if (!options.silent) showToast(`Could not load bookings: ${error.message}`, 'error');
+            }
+        }
+
+        function scheduleBookingHistoryExpiry() {
+            if (bookingExpiryTimer) clearTimeout(bookingExpiryTimer);
+            const expiry = allBookings.map(booking => Date.parse(booking.adminHistoryExpiresAt || ''))
+                .filter(timestamp => Number.isFinite(timestamp) && timestamp > Date.now())
+                .sort((a, b) => a - b)[0];
+            if (!expiry) return;
+            bookingExpiryTimer = setTimeout(() => {
+                allBookings = allBookings.filter(booking => {
+                    const timestamp = Date.parse(booking.adminHistoryExpiresAt || '');
+                    return !Number.isFinite(timestamp) || timestamp > Date.now();
+                });
+                applyBookingFilters();
+                loadBookingsHistory({ silent: true }).catch(error => console.warn('Could not refresh expired booking history.', error));
+            }, Math.max(1000, expiry - Date.now() + 250));
+        }
+
+        function applyBookingFilters() {
+            const query = (document.getElementById('booking-user-search')?.value || '').trim().toLowerCase();
+            const statusFilter = document.getElementById('booking-status-filter')?.value || '';
+            const dateFilter = document.getElementById('booking-date-filter')?.value || '';
+            const now = new Date();
+            const filtered = allBookings.filter(booking => {
+                if (statusFilter && getBookingPaymentStatus(booking) !== statusFilter) return false;
+                const bookedAt = getBookingDate(booking);
+                if (dateFilter && !bookedAt) return false;
+                if (dateFilter === 'today' && bookedAt.toDateString() !== now.toDateString()) return false;
+                const age = bookedAt ? now - bookedAt : -1;
+                if (dateFilter === 'week' && (age < 0 || age > 7 * 24 * 60 * 60 * 1000)) return false;
+                if (dateFilter === 'month' && (age < 0 || age > 30 * 24 * 60 * 60 * 1000)) return false;
+                if (query) {
+                    const user = booking.user || {};
+                    const show = booking.show || {};
+                    const movie = show.movie || {};
+                    const theater = show.screen?.theater || {};
+                    const values = [booking.id, user.id, user.name, user.email, user.phone, user.city,
+                        movie.title, theater.name, show.showDate, show.startTime,
+                        booking.razorpayPaymentId, booking.razorpayRefundId];
+                    if (!values.filter(Boolean).join(' ').toLowerCase().includes(query)) return false;
+                }
+                return true;
+            }).sort((a, b) => (getBookingDate(b)?.getTime() || 0) - (getBookingDate(a)?.getTime() || 0));
+            updateBookingStats(allBookings);
+            renderBookingsTable(filtered);
+        }
+
+        function updateBookingStats(bookings) {
+            const today = new Date().toDateString();
+            const todayCount = bookings.filter(booking => getBookingDate(booking)?.toDateString() === today).length;
+            const paidCount = bookings.filter(booking => getBookingPaymentStatus(booking) === 'PAID').length;
+            const pendingCount = bookings.filter(booking => getBookingPaymentStatus(booking) === 'PENDING').length;
+            const cancelledCount = bookings.filter(booking => ['CANCELLED', 'REFUNDED', 'REFUND_PENDING'].includes(getBookingPaymentStatus(booking))).length;
+            const stats = {
+                'total-bookings': bookings.length,
+                'today-bookings': todayCount,
+                'confirmed-bookings': paidCount,
+                'pending-bookings': pendingCount,
+                'cancelled-bookings': cancelledCount
+            };
+            Object.entries(stats).forEach(([id, value]) => {
+                const element = document.getElementById(id);
+                if (element) element.textContent = value;
+            });
+        }
+
+        function paymentStatusBadge(status) {
+            const display = {
+                PAID: ['badge-success', 'Paid'], REFUNDED: ['badge-info', 'Refunded'],
+                REFUND_PENDING: ['badge-warning', 'Refund pending'], CANCELLED: ['badge-danger', 'Cancelled'],
+                PENDING: ['badge-warning', 'Pending']
+            }[status] || ['badge-info', String(status).replaceAll('_', ' ')];
+            return `<span class="badge ${display[0]}">${escapeHtml(display[1])}</span>`;
+        }
 
         function renderBookingsTable(bookings) {
             const container = document.getElementById('bookings-table');
             if (!container) return;
-            
-            if (bookings.length === 0) {
-                container.innerHTML = '<div class="empty-state"><p><i class="fa-solid fa-inbox"></i> No bookings found</p></div>';
+            if (!bookings.length) {
+                container.innerHTML = '<div class="empty-state"><p><i class="fa-solid fa-inbox"></i> No bookings match these filters.</p></div>';
                 return;
             }
-
-            let html = `<table class="data-table">
-                <thead>
-                    <tr>
-                        <th>Booking ID</th>
-                        <th><i class="fa-solid fa-user"></i> User</th>
-                        <th><span style="color:var(--primary);">▶</span> Movie</th>
-                        <th><span style="color:var(--primary);">●</span> Theater</th>
-                        <th><span style="color:var(--primary);">■</span> Show Date</th>
-                        <th><span style="color:var(--primary);">◻</span> Seats</th>
-                        <th><i class="fa-solid fa-sack-dollar"></i> Total Price</th>
-                        <th><i class="fa-solid fa-credit-card"></i> Payment Status</th>
-                        <th><span style="color:var(--primary);">■</span> Booked On</th>
-                        <th>Actions</th>
-                    </tr>
-                </thead>
-                <tbody>`;
-
+            let html = `<table class="data-table"><thead><tr>
+                <th>Booking</th><th><i class="fa-solid fa-user"></i> User</th><th>Movie / Theater</th>
+                <th>Show time</th><th>Seats</th><th>Amount</th><th>Payment / Status</th>
+                <th>Booked / Cancelled</th><th>Actions</th>
+            </tr></thead><tbody>`;
             bookings.forEach(booking => {
-                const bookingId = Number(booking.id);
-                if (!Number.isSafeInteger(bookingId) || bookingId <= 0) return;
+                const id = Number(booking.id);
+                if (!Number.isSafeInteger(id) || id <= 0) return;
                 const user = booking.user || {};
                 const show = booking.show || {};
                 const movie = show.movie || {};
-                const theater = show.screen?.theater || {};
-                const seats = formatBookingSeats(booking.seatNumbers || booking.seats);
-                const bookingDate = new Date(booking.bookedAt || booking.createdAt || booking.bookingDate);
-                const status = booking.paymentStatus || booking.status || 'PENDING';
-                const statusBadge = status === 'CONFIRMED' 
-                    ? '<span class="badge badge-success"><i class="fa-solid fa-circle-check"></i> Confirmed</span>'
-                    : status === 'CANCELLED'
-                    ? '<span class="badge badge-danger"><i class="fa-solid fa-circle-xmark"></i> Cancelled</span>'
-                    : '<span class="badge badge-warning"><i class="fa-solid fa-hourglass-half"></i> Pending</span>';
-
+                const screen = show.screen || {};
+                const theater = screen.theater || {};
+                const showTime = `${show.showDate || 'N/A'} ${show.startTime || ''}${show.endTime ? ` – ${show.endTime}` : ''}`;
+                const paymentStatus = getBookingPaymentStatus(booking);
                 html += `<tr>
-                    <td><strong>#${bookingId}</strong></td>
-                    <td>
-                        <div style="font-size:0.9rem;">
-                            <strong>${escapeHtml(user.name || user.username || 'Unknown')}</strong><br>
-                            <small style="color:var(--text-muted);">${escapeHtml(user.email || '')}</small>
-                        </div>
-                    </td>
-                    <td>${escapeHtml(movie.title || 'N/A')}</td>
-                    <td>${escapeHtml(theater.name || 'N/A')}</td>
-                    <td>${escapeHtml(show.showDate || 'N/A')} ${escapeHtml(show.startTime || '')}</td>
-                    <td><span class="badge badge-info">${escapeHtml(seats)}</span></td>
-                    <td><strong style="color:var(--success);">₹${escapeHtml(booking.totalPrice || 0)}</strong></td>
-                    <td>${statusBadge}</td>
-                    <td><small>${bookingDate.toLocaleDateString()} ${bookingDate.toLocaleTimeString()}</small></td>
-                    <td>
-                        <button class="btn btn-sm btn-info" onclick="viewBookingDetails(${bookingId})">View</button>
-                        ${status !== 'CANCELLED' ? `<button class="btn btn-sm btn-danger" onclick="cancelBooking(${bookingId})">Cancel</button>` : ''}
-                    </td>
+                    <td><strong>#${id}</strong></td>
+                    <td><strong>${escapeHtml(user.name || 'Unknown')}</strong><br><small style="color:var(--text-muted);">${escapeHtml(user.email || 'No email')}<br>${escapeHtml(user.phone || 'No phone')}</small></td>
+                    <td><strong>${escapeHtml(movie.title || 'N/A')}</strong><br><small style="color:var(--text-muted);">${escapeHtml(theater.name || 'N/A')} · ${escapeHtml(screen.name || 'Screen N/A')}</small></td>
+                    <td>${escapeHtml(showTime)}</td>
+                    <td><span class="badge badge-info">${escapeHtml(formatBookingSeats(booking.seats))}</span></td>
+                    <td><strong style="color:var(--success);">₹${escapeHtml(booking.totalPrice ?? 0)}</strong></td>
+                    <td>${paymentStatusBadge(paymentStatus)}${booking.razorpayRefundId ? `<br><small style="color:var(--text-muted);">Refund: ${escapeHtml(booking.razorpayRefundId)}</small>` : ''}</td>
+                    <td><small>${escapeHtml(formatAdminDate(getBookingDate(booking)))}</small>${booking.cancelledAt ? `<br><small style="color:var(--danger);">Cancelled: ${escapeHtml(formatAdminDate(booking.cancelledAt))}</small>` : ''}</td>
+                    <td><div style="display:flex; gap:0.4rem; flex-wrap:wrap;"><button class="btn btn-sm btn-info" onclick="viewBookingDetails(${id})">Details</button>
+                        ${String(booking.status).toUpperCase() !== 'CANCELLED' ? `<button class="btn btn-sm btn-danger" onclick="cancelBooking(${id})">Cancel</button>` : ''}</div></td>
                 </tr>`;
             });
-
-            html += '</tbody></table>';
-            container.innerHTML = html;
+            container.innerHTML = `${html}</tbody></table>`;
         }
 
-        function searchBookingsByUser() {
-            const searchTerm = document.getElementById('booking-user-search')?.value.toLowerCase() || '';
-            
-            if (!searchTerm) {
-                loadBookingsHistory();
-                return;
-            }
+        function searchBookingsByUser() { applyBookingFilters(); }
 
-            const filtered = allBookings.filter(b => {
-                const user = b.user || {};
-                return (user.email || '').toLowerCase().includes(searchTerm) || 
-                       (user.name || '').toLowerCase().includes(searchTerm);
-            });
-
-            renderBookingsTable(filtered);
-        }
-
-                function viewBookingDetails(bookingId) {
-            const booking = allBookings.find(b => Number(b.id) === Number(bookingId));
-            if (!booking) {
-                showToast('Booking not found', 'error');
-                return;
-            }
-
+        function viewBookingDetails(bookingId) {
+            const booking = allBookings.find(item => Number(item.id) === Number(bookingId));
+            if (!booking) return showToast('Booking not found', 'error');
             const user = booking.user || {};
             const show = booking.show || {};
             const movie = show.movie || {};
-            const theater = show.screen?.theater || {};
             const screen = show.screen || {};
-            const status = booking.status || booking.paymentStatus || 'PENDING';
-            const bookingDate = new Date(booking.createdAt || booking.bookingDate);
-            const seats = formatBookingSeats(booking.seatNumbers || booking.seats);
-            
-            const details = `
-            <div style="text-align:left; line-height:1.6;">
-                <h3 style="margin-bottom:1.25rem; color:var(--primary); font-family:'Outfit', sans-serif;"><i class="fa-solid fa-clipboard-list"></i> Booking Details - #${escapeHtml(booking.id)}</h3>
-                
-                <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:1.5rem;">
-                    <div>
-                        <h4 style="color:var(--accent); margin-bottom:0.5rem; font-size:0.9rem; text-transform:uppercase;"><i class="fa-solid fa-user"></i> User Information</h4>
-                        <p><strong>Name:</strong> ${escapeHtml(user.name || 'N/A')}</p>
-                        <p><strong>Email:</strong> ${escapeHtml(user.email || 'N/A')}</p>
-                        <p><strong>Phone:</strong> ${escapeHtml(user.phone || 'N/A')}</p>
-                    </div>
-
-                    <div>
-                        <h4 style="color:var(--accent); margin-bottom:0.5rem; font-size:0.9rem; text-transform:uppercase;"><i class="fa-solid fa-clapperboard"></i> Movie Details</h4>
-                        <p><strong>Title:</strong> ${escapeHtml(movie.title || 'N/A')}</p>
-                        <p><strong>Genre:</strong> ${escapeHtml(movie.genre || 'N/A')}</p>
-                        <p><strong>Language:</strong> ${escapeHtml(movie.language || 'N/A')}</p>
-                    </div>
-
-                    <div>
-                        <h4 style="color:var(--accent); margin-bottom:0.5rem; font-size:0.9rem; text-transform:uppercase;"><i class="fa-solid fa-building-columns"></i> Show Details</h4>
-                        <p><strong>Theater:</strong> ${escapeHtml(theater.name || 'N/A')}</p>
-                        <p><strong>Screen:</strong> ${escapeHtml(screen.name || 'N/A')}</p>
-                        <p><strong>Timing:</strong> ${escapeHtml(show.showDate || '')} ${escapeHtml(show.startTime || '')}</p>
-                    </div>
-
-                    <div>
-                        <h4 style="color:var(--accent); margin-bottom:0.5rem; font-size:0.9rem; text-transform:uppercase;"><i class="fa-solid fa-credit-card"></i> Payment & Seats</h4>
-                        <p><strong>Seats:</strong> <span class="badge badge-info">${escapeHtml(seats)}</span></p>
-                        <p><strong>Total Price:</strong> <strong style="color:var(--success);">₹${escapeHtml(booking.totalPrice || 0)}</strong></p>
-                        <p><strong>Status:</strong> ${escapeHtml(status)}</p>
-                    </div>
-                </div>
-            </div>
-            `;
-
+            const theater = screen.theater || {};
+            const snacks = Array.isArray(booking.foodItems) && booking.foodItems.length
+                ? booking.foodItems.map(item => `${escapeHtml(item.name || 'Food')} × ${escapeHtml(item.quantity || 1)} (₹${escapeHtml(item.unitPrice || 0)} each)`).join('<br>')
+                : 'None';
+            const details = `<div style="text-align:left;line-height:1.7;">
+                <h3 style="margin-bottom:1.25rem;color:var(--primary);font-family:'Outfit',sans-serif;"><i class="fa-solid fa-clipboard-list"></i> Booking #${escapeHtml(booking.id)}</h3>
+                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:1rem;">
+                    <section class="form-card"><h4><i class="fa-solid fa-user"></i> Customer</h4>
+                        <p><strong>User ID:</strong> ${escapeHtml(user.id || 'N/A')}</p><p><strong>Name:</strong> ${escapeHtml(user.name || 'N/A')}</p>
+                        <p><strong>Email:</strong> ${escapeHtml(user.email || 'N/A')}</p><p><strong>Phone:</strong> ${escapeHtml(user.phone || 'N/A')}</p><p><strong>City:</strong> ${escapeHtml(user.city || 'N/A')}</p></section>
+                    <section class="form-card"><h4><i class="fa-solid fa-clapperboard"></i> Movie & show</h4>
+                        <p><strong>Movie:</strong> ${escapeHtml(movie.title || 'N/A')}</p><p><strong>Genre / language:</strong> ${escapeHtml(movie.genre || 'N/A')} / ${escapeHtml(movie.language || 'N/A')}</p>
+                        <p><strong>Theater:</strong> ${escapeHtml(theater.name || 'N/A')}</p><p><strong>Screen:</strong> ${escapeHtml(screen.name || 'N/A')}</p>
+                        <p><strong>Show:</strong> ${escapeHtml(show.showDate || 'N/A')} · ${escapeHtml(show.startTime || 'N/A')} – ${escapeHtml(show.endTime || 'N/A')}</p>
+                        <p><strong>Seats:</strong> ${escapeHtml(formatBookingSeats(booking.seats))}</p></section>
+                    <section class="form-card"><h4><i class="fa-solid fa-credit-card"></i> Payment & history</h4>
+                        <p><strong>Payment:</strong> ${paymentStatusBadge(getBookingPaymentStatus(booking))}</p><p><strong>Booking status:</strong> ${escapeHtml(booking.status || 'N/A')}</p>
+                        <p><strong>Total:</strong> ₹${escapeHtml(booking.totalPrice ?? 0)}</p><p><strong>Payment ID:</strong> ${escapeHtml(booking.razorpayPaymentId || 'N/A')}</p>
+                        <p><strong>Refund ID:</strong> ${escapeHtml(booking.razorpayRefundId || 'N/A')}</p><p><strong>Booked:</strong> ${escapeHtml(formatAdminDate(getBookingDate(booking)))}</p>
+                        <p><strong>Cancelled:</strong> ${escapeHtml(formatAdminDate(booking.cancelledAt))}</p></section>
+                    <section class="form-card"><h4><i class="fa-solid fa-utensils"></i> Snacks</h4><p>${snacks}</p><p><strong>Food delivery:</strong> ${escapeHtml(booking.foodDeliveryTime || 'N/A')}</p></section>
+                </div></div>`;
             document.getElementById('admin-modal-content').innerHTML = details;
             openModal('admin-modal');
         }
 
         async function cancelBooking(bookingId) {
-            if (!confirm('Cancel this booking? If it is paid and the show has not started, a full refund will be requested.')) return;
+            if (!confirm('Cancel this booking? Eligible refund will be requested after the cancellation fee.')) return;
 
             try {
                 await BookingAPI.cancel(bookingId);
