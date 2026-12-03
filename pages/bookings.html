@@ -42,6 +42,66 @@
     <script>
         let currentBookings = [];
         let ticketReturnFocus = null;
+        let bookingExpiryTimer = null;
+
+        function getBookingShowEnd(booking) {
+            const show = booking?.show || {};
+            const showDate = show.showDate || booking?.showDate;
+            const startTime = show.startTime || booking?.startTime;
+            if (!showDate || !startTime) return null;
+
+            const start = new Date(`${showDate}T${startTime}`);
+            if (Number.isNaN(start.getTime())) return null;
+
+            const endTime = show.endTime || booking?.endTime;
+            let end;
+            if (endTime) {
+                end = new Date(`${showDate}T${endTime}`);
+                if (Number.isNaN(end.getTime())) return null;
+                if (end <= start) end.setDate(end.getDate() + 1);
+            } else {
+                const duration = Number(show.movie?.durationMinutes || booking?.movie?.durationMinutes) || 180;
+                end = new Date(start.getTime() + Math.max(1, duration) * 60 * 1000);
+            }
+            return end;
+        }
+
+        function isBookingExpired(booking) {
+            const showEnd = getBookingShowEnd(booking);
+            return Boolean(showEnd && showEnd.getTime() <= Date.now());
+        }
+
+        function getHiddenExpiredBookingIds(userId) {
+            try {
+                const ids = JSON.parse(localStorage.getItem(`bms:hiddenExpiredBookings:${userId}`) || '[]');
+                return new Set(Array.isArray(ids) ? ids.map(String) : []);
+            } catch (error) {
+                console.warn('Could not read hidden expired booking IDs.', error);
+                return new Set();
+            }
+        }
+
+        function renderBookingsList() {
+            const container = document.getElementById('bookings-list');
+            if (!currentBookings.length) {
+                showEmpty('bookings-list', 'No bookings yet. Go book some movies!');
+                return;
+            }
+            container.innerHTML = currentBookings.map(formatBookingCard).join('');
+        }
+
+        function scheduleBookingExpiryRefresh() {
+            if (bookingExpiryTimer) clearTimeout(bookingExpiryTimer);
+            const nextExpiry = currentBookings.map(getBookingShowEnd)
+                .filter(end => end && end.getTime() > Date.now())
+                .sort((a, b) => a - b)[0];
+            if (!nextExpiry) return;
+            const delay = Math.min(Math.max(1000, nextExpiry.getTime() - Date.now() + 100), 2147480000);
+            bookingExpiryTimer = setTimeout(() => {
+                renderBookingsList();
+                scheduleBookingExpiryRefresh();
+            }, delay);
+        }
 
         function getBookingSeatText(seatData) {
             if (!seatData) return 'N/A';
@@ -55,7 +115,8 @@
             const bookingId = Number(booking.id);
             if (!Number.isSafeInteger(bookingId) || bookingId <= 0) return '';
             const status = String(booking.status || '').toUpperCase();
-            const canDownloadTicket = status === 'CONFIRMED';
+            const expired = isBookingExpired(booking);
+            const canDownloadTicket = status === 'CONFIRMED' && !expired;
             const seats = getBookingSeatText(booking.seats || booking.seatNumbers || booking.ticketSeats);
             const foodText = Array.isArray(booking.foodItems) && booking.foodItems.length
                 ? booking.foodItems.map(item => `${item.name || item.foodName || 'Food'} x${item.quantity || 1}`).join(', ')
@@ -71,8 +132,8 @@
                     <div style="display: flex; flex-wrap: wrap;">
                         <!-- Left Part (Movie Info) -->
                         <div style="flex: 2; padding: 1.5rem; min-width: 280px; border-right: 2px dashed rgba(255,255,255,0.1); position: relative;">
-                            <div class="badge" style="background: var(--primary-subtle); color: var(--primary); margin-bottom: 0.75rem; font-weight: 800; border: 1px solid var(--primary-glow);">
-                                <i class="fa-solid fa-ticket"></i> CONFIRMED TICKET
+                            <div class="badge" style="background: ${expired ? 'rgba(148,163,184,0.14)' : 'var(--primary-subtle)'}; color: ${expired ? '#aab2c5' : 'var(--primary)'}; margin-bottom: 0.75rem; font-weight: 800; border: 1px solid ${expired ? 'rgba(148,163,184,0.35)' : 'var(--primary-glow)'};">
+                                <i class="fa-solid ${expired ? 'fa-hourglass-end' : 'fa-ticket'}"></i> ${expired ? 'EXPIRED' : 'CONFIRMED TICKET'}
                             </div>
                             <h3 style="font-family: 'Outfit', sans-serif; font-size: 1.6rem; margin-bottom: 0.6rem; color: #fff; letter-spacing: -0.5px;">
                                 ${movieTitle}
@@ -115,9 +176,9 @@
                                 <button class="btn btn-sm btn-outline" data-download-ticket="${bookingId}" style="border-color: var(--accent); color: var(--accent); width: 100%; font-weight: 700;">
                                     <i class="fa-solid fa-download"></i> Download Ticket
                                 </button>` : ''}
-                                <button class="btn btn-sm btn-outline" data-cancel-booking="${bookingId}" style="border-color: var(--danger); color: var(--danger); width: 100%; font-weight: 700;">
+                                ${expired ? `<button class="btn btn-sm btn-outline" data-remove-expired-booking="${bookingId}" style="border-color: var(--danger); color: var(--danger); width: 100%; font-weight: 700;"><i class="fa-solid fa-trash-can"></i> Delete from list</button>` : `<button class="btn btn-sm btn-outline" data-cancel-booking="${bookingId}" style="border-color: var(--danger); color: var(--danger); width: 100%; font-weight: 700;">
                                     <i class="fa-solid fa-trash-can"></i> Cancel Ticket
-                                </button>
+                                </button>`}
                                 <span style="font-size: 0.75rem; color: var(--text-muted); font-weight: 600;">BOOKING ID: #${bookingId}</span>
                             </div>
                         </div>
@@ -149,7 +210,7 @@
 
         function viewTicket(id, trigger) {
             const booking = getBookingById(id);
-            if (!booking || String(booking.status || '').toUpperCase() !== 'CONFIRMED') {
+            if (!booking || String(booking.status || '').toUpperCase() !== 'CONFIRMED' || isBookingExpired(booking)) {
                 showToast('A confirmed ticket could not be found.', 'error');
                 return;
             }
@@ -204,7 +265,7 @@
 
         function downloadTicket(id) {
             const booking = getBookingById(id);
-            if (!booking || String(booking.status || '').toUpperCase() !== 'CONFIRMED') {
+            if (!booking || String(booking.status || '').toUpperCase() !== 'CONFIRMED' || isBookingExpired(booking)) {
                 showToast('A confirmed ticket could not be found.', 'error');
                 return;
             }
@@ -315,8 +376,10 @@
             try {
                 const bookings = await BookingAPI.getByUser(user.id);
                 if (!Array.isArray(bookings)) throw new Error('Booking history response is invalid.');
+                const hiddenIds = getHiddenExpiredBookingIds(user.id);
                 const visible = bookings
                     .filter(booking => String(booking.status || '').toUpperCase() !== 'CANCELLED')
+                    .filter(booking => !(isBookingExpired(booking) && hiddenIds.has(String(booking.id))))
                     .sort((a, b) => new Date(b.bookedAt || 0) - new Date(a.bookedAt || 0));
 
                 if (!visible.length) {
@@ -325,7 +388,8 @@
                 }
 
                 currentBookings = visible;
-                document.getElementById('bookings-list').innerHTML = visible.map(formatBookingCard).join('');
+                renderBookingsList();
+                scheduleBookingExpiryRefresh();
             } catch (e) {
                 showEmpty('bookings-list', 'Could not load your ticket history.');
             }
@@ -337,7 +401,26 @@
             if (button.hasAttribute('data-view-ticket')) viewTicket(button.dataset.viewTicket, button);
             if (button.hasAttribute('data-download-ticket')) downloadTicket(button.dataset.downloadTicket);
             if (button.hasAttribute('data-cancel-booking')) cancelBooking(button.dataset.cancelBooking);
+            if (button.hasAttribute('data-remove-expired-booking')) removeExpiredBooking(button.dataset.removeExpiredBooking);
         });
+
+        function removeExpiredBooking(id) {
+            const booking = getBookingById(id);
+            if (!booking || !isBookingExpired(booking)) {
+                showToast('Only expired tickets can be removed from this list.', 'error');
+                return;
+            }
+            if (!confirm('Remove this expired ticket from your list? The booking record will remain in the system.')) return;
+
+            const user = getLoggedInUser();
+            if (!user) return;
+            const hiddenIds = getHiddenExpiredBookingIds(user.id);
+            hiddenIds.add(String(booking.id));
+            localStorage.setItem(`bms:hiddenExpiredBookings:${user.id}`, JSON.stringify([...hiddenIds]));
+            currentBookings = currentBookings.filter(item => String(item.id) !== String(booking.id));
+            renderBookingsList();
+            showToast('Expired ticket removed from your list.', 'success');
+        }
 
         document.getElementById('ticket-modal').addEventListener('click', event => {
             if (event.target.id === 'ticket-modal' || event.target.closest('[data-close-ticket]')) closeTicketModal();

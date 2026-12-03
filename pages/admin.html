@@ -263,7 +263,7 @@
                     <div class="stat-icon" aria-hidden="true"><i class="fa-solid fa-receipt"></i></div>
                     <div class="stat-info">
                         <div class="stat-value" id="total-bookings">0</div>
-                        <div class="stat-label">Total Bookings</div>
+                        <div class="stat-label">Active Bookings</div>
                     </div>
                 </div>
                 <div class="stat-card">
@@ -864,8 +864,9 @@
             const paidCount = bookings.filter(booking => getBookingPaymentStatus(booking) === 'PAID').length;
             const pendingCount = bookings.filter(booking => getBookingPaymentStatus(booking) === 'PENDING').length;
             const cancelledCount = bookings.filter(booking => ['CANCELLED', 'REFUNDED', 'REFUND_PENDING'].includes(getBookingPaymentStatus(booking))).length;
+            const activeCount = bookings.length - cancelledCount;
             const stats = {
-                'total-bookings': bookings.length,
+                'total-bookings': activeCount,
                 'today-bookings': todayCount,
                 'confirmed-bookings': paidCount,
                 'pending-bookings': pendingCount,
