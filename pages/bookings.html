@@ -45,10 +45,11 @@
         let ticketReturnFocus = null;
         let bookingExpiryTimer = null;
         let knownWaitlistNotifications = new Set();
+        let waitlistBackendUnavailable = false;
 
         async function refreshWaitlistUpdates(announce = false) {
             const user = getLoggedInUser();
-            if (!user || user.role?.toLowerCase() === 'admin') return;
+            if (!user || user.role?.toLowerCase() === 'admin' || waitlistBackendUnavailable) return;
             try {
                 const entries = await WaitlistAPI.getMine();
                 if (!Array.isArray(entries)) return;
@@ -70,7 +71,14 @@
                 if (!announce) fresh.forEach(entry => showToast(`Seats are now available for ${entry.movieTitle || 'your show'}.`, 'success'));
                 if (announce) notified.forEach(entry => knownWaitlistNotifications.add(String(entry.id)));
             } catch (error) {
-                console.warn('Could not load waitlist updates:', error);
+                if (isWaitlistEndpointMissing(error)) {
+                    waitlistBackendUnavailable = true;
+                    const panel = document.getElementById('waitlist-updates');
+                    panel.style.display = 'block';
+                    panel.innerHTML = '<div style="padding:1rem; border:1px solid var(--danger); border-radius:var(--radius-md); color:var(--danger);">Waitlist is unavailable: the deployed backend does not include the waitlist API. Deploy backend feature1 commit 5f47373 or newer.</div>';
+                } else {
+                    console.warn('Could not load waitlist updates:', error);
+                }
             }
         }
 
@@ -550,7 +558,7 @@
                     .toLocaleString('en-IN', { maximumFractionDigits: 2 });
                 showToast(`Selected seat${seatIds.length === 1 ? '' : 's'} cancelled. Refund of ₹${refundAmount} initiated after the 10% fee.`, 'success');
             } catch (e) {
-                if (e.status === 404) {
+                if (isWaitlistEndpointMissing(e)) {
                     showToast('This backend does not support partial cancellation yet. No cancellation request was sent. The updated feature1 backend must be running.', 'error');
                 } else {
                     showToast(e.message || 'Could not cancel booking', 'error');

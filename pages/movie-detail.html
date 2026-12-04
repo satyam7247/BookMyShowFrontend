@@ -523,8 +523,8 @@
                 showToast('You joined the waitlist. We’ll notify you if a seat opens up.', 'success');
                 closeModal('seat-modal');
             } catch (error) {
-                if (error.status === 404) {
-                    showToast('Waitlist is not enabled on the current backend yet. The updated feature1 backend must be running.', 'error');
+                if (isWaitlistEndpointMissing(error)) {
+                    showToast('Waitlist is unavailable: the deployed backend does not include the waitlist API. Deploy backend feature1 commit 5f47373 or newer.', 'error');
                 } else {
                     showToast(error.message || 'Could not join the waitlist. Please try again.', 'error');
                 }
