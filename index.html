@@ -112,6 +112,7 @@
         if (heroSlideTimer) clearInterval(heroSlideTimer);
         currentHeroMovie = null;
         document.getElementById("hero-slideshow").style.backgroundImage = "none";
+        document.getElementById("hero-slideshow").dataset.heroMovieId = "";
         document.documentElement.style.setProperty("--hero-img", "none");
         document.documentElement.style.removeProperty("--search-bg-image");
         showLoading("movies-grid");
@@ -244,6 +245,7 @@
         if (heroSlides.length === 0) {
           currentHeroMovie = null;
           heroBg.style.backgroundImage = "none";
+          heroBg.dataset.heroMovieId = "";
           document.documentElement.style.setProperty("--hero-img", "none");
           document.documentElement.style.removeProperty("--search-bg-image");
           return;
@@ -253,7 +255,9 @@
           hero.dataset.clickBound = "true";
           hero.addEventListener("click", (event) => {
             if (event.target.closest(".search-bar") || !currentHeroMovie?.id) return;
-            window.location.href = `pages/movie-detail.html?id=${currentHeroMovie.id}`;
+            const clickedSlide = event.target.closest("[data-hero-movie-id]");
+            const movieId = clickedSlide?.dataset.heroMovieId || currentHeroMovie.id;
+            window.location.href = `pages/movie-detail.html?id=${movieId}`;
           });
         }
 
@@ -262,6 +266,7 @@
           const imageUrl = slide.imageUrl;
           currentHeroMovie = slide.movie;
           heroBg.style.backgroundImage = `url("${imageUrl}")`;
+          heroBg.dataset.heroMovieId = slide.movie?.id || "";
           document.documentElement.style.setProperty("--hero-img", `url("${imageUrl}")`);
           document.documentElement.style.setProperty("--search-bg-image", `url("${imageUrl}")`);
           heroSlideIndex = (heroSlideIndex + 1) % heroSlides.length;

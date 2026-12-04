@@ -49,6 +49,16 @@
 
             <!-- Interactive Checkbox Seats Map -->
             <div class="seat-map" id="seat-map"></div>
+            <div id="waitlist-panel" style="display:none; text-align:center; padding:1rem; border:1px solid var(--border-subtle); border-radius:var(--radius-md); margin-top:1rem;">
+                <p style="margin-bottom:0.75rem;">All seats are currently booked. Join the waitlist and we’ll notify you if a seat becomes available.</p>
+                <label for="waitlist-seat-count" style="margin-right:0.5rem;">Seats needed</label>
+                <select id="waitlist-seat-count" style="padding:0.5rem; margin-bottom:0.75rem;">
+                    <option value="1">1</option><option value="2">2</option><option value="3">3</option>
+                    <option value="4">4</option><option value="5">5</option><option value="6">6</option>
+                </select>
+                <br>
+                <button class="btn btn-primary" type="button" onclick="joinShowWaitlist()"><i class="fa-regular fa-bell"></i> Join Waitlist</button>
+            </div>
 
             <!-- Legend -->
             <div class="seat-legend">
@@ -363,12 +373,19 @@
             }
         }
 
+        function showHasStarted(show) {
+            if (!show?.showDate || !show?.startTime) return true;
+            const showDateTime = `${show.showDate}T${show.startTime}`;
+            const showInstant = new Date(`${showDateTime}+05:30`);
+            return Number.isNaN(showInstant.getTime()) || Date.now() >= showInstant.getTime();
+        }
+
         async function loadShows() {
             showLoading('shows-list');
             try {
-                const shows = await ShowAPI.getByMovie(movieId);
+                const shows = (await ShowAPI.getByMovie(movieId) || []).filter(show => !showHasStarted(show));
                 if (!shows || shows.length === 0) {
-                    showEmpty('shows-list', 'No shows currently scheduled for this movie.');
+                    showEmpty('shows-list', 'No upcoming shows are available for this movie.');
                     return;
                 }
                 const canBook = !userIsAdmin();
@@ -404,6 +421,10 @@
         }
 
         async function selectShow(show) {
+            if (showHasStarted(show)) {
+                showToast('This show has already started. Please choose an upcoming show.', 'error');
+                return;
+            }
             const user = getLoggedInUser();
             if (!user) {
                 showToast('Please login to select seats & book tickets', 'info');
@@ -418,6 +439,7 @@
 
             currentShow = show;
             selectedSeatIds = [];
+            document.getElementById('waitlist-panel').style.display = 'none';
             Object.keys(foodQuantities).forEach(k => {
                 foodQuantities[k] = 0;
                 const el = document.getElementById(`qty-${k}`);
@@ -450,6 +472,8 @@
                     return;
                 }
                 const availableIds = new Set(available.map(s => String(s.id)));
+                const waitlistPanel = document.getElementById('waitlist-panel');
+                waitlistPanel.style.display = available.length === 0 ? 'block' : 'none';
 
                 const rows = {};
                 allSeats.forEach(seat => {
@@ -491,6 +515,26 @@
             } catch (e) {
                 console.error('Seat availability could not be loaded:', e);
                 showEmpty('seat-map', 'Live seat availability could not be loaded. Please close and retry.');
+            }
+        }
+
+        async function joinShowWaitlist() {
+            if (!currentShow?.id) return;
+            const button = document.querySelector('#waitlist-panel button');
+            if (button) button.disabled = true;
+            try {
+                const seatsRequested = Number(document.getElementById('waitlist-seat-count').value || 1);
+                await WaitlistAPI.join({ showId: currentShow.id, seatsRequested });
+                showToast('You joined the waitlist. We’ll notify you if a seat opens up.', 'success');
+                closeModal('seat-modal');
+            } catch (error) {
+                if (error.status === 404) {
+                    showToast('Waitlist is not enabled on the current backend yet. The updated feature1 backend must be running.', 'error');
+                } else {
+                    showToast(error.message || 'Could not join the waitlist. Please try again.', 'error');
+                }
+            } finally {
+                if (button) button.disabled = false;
             }
         }
 

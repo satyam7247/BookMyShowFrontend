@@ -26,6 +26,7 @@
         <div class="section-header">
             <h2 class="section-title">My Tickets & Food Orders</h2>
         </div>
+        <div id="waitlist-updates" style="display:none; margin-bottom:1.5rem;"></div>
         <div id="bookings-list" style="display:flex; flex-direction:column; gap:1.5rem;"></div>
     </div>
 
@@ -42,6 +43,35 @@
     <script>
         let currentBookings = [];
         let ticketReturnFocus = null;
+        let knownWaitlistNotifications = new Set();
+
+        async function refreshWaitlistUpdates(announce = false) {
+            const user = getLoggedInUser();
+            if (!user || user.role?.toLowerCase() === 'admin') return;
+            try {
+                const entries = await WaitlistAPI.getMine();
+                if (!Array.isArray(entries)) return;
+                const notified = entries.filter(entry => entry.status === 'NOTIFIED');
+                const panel = document.getElementById('waitlist-updates');
+                const waiting = entries.filter(entry => entry.status === 'WAITING');
+                panel.style.display = entries.length ? 'block' : 'none';
+                panel.innerHTML = entries.length ? `
+                    ${notified.map(entry => `<div style="padding:1rem; margin-bottom:0.75rem; border:1px solid var(--success); border-radius:var(--radius-md); color:var(--success);">
+                        <strong>Seats are available for ${escapeHtml(entry.movieTitle || 'your show')}!</strong>
+                        <div>${escapeHtml(entry.theater || 'Cinema')} — ${escapeHtml(entry.screen || 'Screen')}, ${escapeHtml(entry.showDate || '')} at ${escapeHtml(entry.startTime || '')}.</div>
+                        ${entry.movieId ? `<a class="btn btn-sm btn-primary" style="display:inline-flex; margin-top:0.65rem;" href="movie-detail.html?id=${encodeURIComponent(entry.movieId)}">Choose seats</a>` : ''}
+                    </div>`).join('')}
+                    ${waiting.map(entry => `<div style="padding:0.85rem 1rem; margin-bottom:0.75rem; border:1px solid var(--border-subtle); border-radius:var(--radius-md); color:var(--text-muted);">
+                        Waitlist: ${escapeHtml(entry.movieTitle || 'Movie')} — ${escapeHtml(entry.showDate || '')} at ${escapeHtml(entry.startTime || '')}. We’ll notify you if seats become available.
+                    </div>`).join('')}` : '';
+                const fresh = notified.filter(entry => !knownWaitlistNotifications.has(String(entry.id)));
+                fresh.forEach(entry => knownWaitlistNotifications.add(String(entry.id)));
+                if (!announce) fresh.forEach(entry => showToast(`Seats are now available for ${entry.movieTitle || 'your show'}.`, 'success'));
+                if (announce) notified.forEach(entry => knownWaitlistNotifications.add(String(entry.id)));
+            } catch (error) {
+                console.warn('Could not load waitlist updates:', error);
+            }
+        }
 
         function getBookingSeatText(seatData) {
             if (!seatData) return 'N/A';
@@ -51,12 +81,43 @@
             return seatData.seatNumber || seatData.seat || `${seatData.row || ''}${seatData.col || ''}` || 'N/A';
         }
 
+        function getCancellationBreakdown(booking) {
+            const recordedRefund = Number(booking.refundAmount);
+            const recordedFee = Number(booking.cancellationFeeAmount);
+            if (booking.refundAmount != null && booking.cancellationFeeAmount != null
+                && (recordedRefund > 0 || recordedFee > 0)) {
+                return { refund: recordedRefund, fee: recordedFee };
+            }
+
+            const seatData = booking.seats || booking.seatNumbers || booking.ticketSeats;
+            const seatCount = Array.isArray(seatData) ? seatData.length : 0;
+            const ticketPrice = Number(booking.show?.ticketPrice);
+            const totalPaise = Math.round((Number(booking.totalPrice) || 0) * 100);
+            if (!Number.isFinite(ticketPrice) || ticketPrice <= 0 || seatCount <= 0 || totalPaise <= 0) {
+                return { refund: recordedRefund || 0, fee: recordedFee || 0 };
+            }
+
+            const ticketFarePaise = Math.round(ticketPrice * seatCount * 100);
+            const feePaise = Math.round(ticketFarePaise * 0.10);
+            return {
+                refund: Math.max(0, totalPaise - feePaise) / 100,
+                fee: feePaise / 100
+            };
+        }
+
         function formatBookingCard(booking) {
             const bookingId = Number(booking.id);
             if (!Number.isSafeInteger(bookingId) || bookingId <= 0) return '';
             const status = String(booking.status || '').toUpperCase();
             const canDownloadTicket = status === 'CONFIRMED';
-            const seats = getBookingSeatText(booking.seats || booking.seatNumbers || booking.ticketSeats);
+            const isCancelled = status === 'CANCELLED';
+            const cancellation = isCancelled ? getCancellationBreakdown(booking) : null;
+            const activeSeats = Array.isArray(booking.seats) ? booking.seats : [];
+            const seats = activeSeats.length ? getBookingSeatText(activeSeats)
+                : (isCancelled ? 'No active seats' : getBookingSeatText(booking.seatNumbers || booking.ticketSeats));
+            const canSelectSeats = canDownloadTicket && activeSeats.some(seat => Number.isSafeInteger(Number(seat.id)));
+            const priorCancellation = !isCancelled && Number(booking.refundAmount || 0) > 0
+                ? getCancellationBreakdown(booking) : null;
             const foodText = Array.isArray(booking.foodItems) && booking.foodItems.length
                 ? booking.foodItems.map(item => `${item.name || item.foodName || 'Food'} x${item.quantity || 1}`).join(', ')
                 : (booking.food ? booking.food : 'No snacks added');
@@ -72,7 +133,7 @@
                         <!-- Left Part (Movie Info) -->
                         <div style="flex: 2; padding: 1.5rem; min-width: 280px; border-right: 2px dashed rgba(255,255,255,0.1); position: relative;">
                             <div class="badge" style="background: var(--primary-subtle); color: var(--primary); margin-bottom: 0.75rem; font-weight: 800; border: 1px solid var(--primary-glow);">
-                                <i class="fa-solid fa-ticket"></i> CONFIRMED TICKET
+                                <i class="fa-solid ${isCancelled ? 'fa-ban' : 'fa-ticket'}"></i> ${isCancelled ? 'CANCELLED TICKET' : 'CONFIRMED TICKET'}
                             </div>
                             <h3 style="font-family: 'Outfit', sans-serif; font-size: 1.6rem; margin-bottom: 0.6rem; color: #fff; letter-spacing: -0.5px;">
                                 ${movieTitle}
@@ -90,6 +151,7 @@
                                     <i class="fa-solid fa-couch" style="width: 20px; color: var(--primary); text-align:center;"></i>
                                     <span>Seats: <strong style="color: var(--primary); font-size: 1.1rem;">${escapeHtml(seats)}</strong></span>
                                 </div>
+                                ${priorCancellation ? `<div style="padding:0.6rem 0.75rem; border:1px solid rgba(52,211,153,0.3); border-radius:var(--radius-md); color:var(--success);">Partial cancellation refund so far: ₹${escapeHtml(priorCancellation.refund.toLocaleString('en-IN', { maximumFractionDigits: 2 }))} (fee: ₹${escapeHtml(priorCancellation.fee.toLocaleString('en-IN', { maximumFractionDigits: 2 }))})</div>` : ''}
                                 <div style="display:flex; align-items:center; gap:0.75rem;">
                                     <i class="fa-solid fa-hotdog" style="width: 20px; color: var(--accent); text-align:center;"></i>
                                     <span>Snacks: <span style="color:var(--accent); font-weight:600;">${escapeHtml(foodText)}</span></span>
@@ -114,10 +176,19 @@
                                 </button>
                                 <button class="btn btn-sm btn-outline" data-download-ticket="${bookingId}" style="border-color: var(--accent); color: var(--accent); width: 100%; font-weight: 700;">
                                     <i class="fa-solid fa-download"></i> Download Ticket
-                                </button>` : ''}
-                                <button class="btn btn-sm btn-outline" data-cancel-booking="${bookingId}" style="border-color: var(--danger); color: var(--danger); width: 100%; font-weight: 700;">
-                                    <i class="fa-solid fa-trash-can"></i> Cancel Ticket
                                 </button>
+                                ${canSelectSeats ? `<div style="text-align:left; padding:0.65rem; border:1px solid var(--border-subtle); border-radius:var(--radius-md);">
+                                    <strong style="display:block; margin-bottom:0.4rem;">Choose seats to cancel</strong>
+                                    <div style="display:flex; flex-wrap:wrap; gap:0.5rem;">${activeSeats.filter(seat => Number.isSafeInteger(Number(seat.id))).map(seat => `
+                                        <label style="display:flex; align-items:center; gap:0.3rem; cursor:pointer;"><input type="checkbox" data-cancel-seat="${bookingId}" value="${Number(seat.id)}"> ${escapeHtml(seat.seatNumber || seat.seat || `${seat.row || ''}${seat.col || ''}`)}</label>
+                                    `).join('')}</div>
+                                </div>
+                                <button class="btn btn-sm btn-outline" data-cancel-booking="${bookingId}" disabled style="border-color: var(--danger); color: var(--danger); width: 100%; font-weight: 700; opacity:0.55;">
+                                    <i class="fa-solid fa-trash-can"></i> Cancel Selected Seats
+                                </button>` : ''}` : (isCancelled ? `
+                                <div style="padding:0.7rem; border:1px solid rgba(52,211,153,0.35); border-radius:var(--radius-md); color:var(--success); font-weight:700;">
+                                    Ticket cancelled<br><small style="font-weight:500;">Refund: ₹${escapeHtml(cancellation.refund.toLocaleString('en-IN', { maximumFractionDigits: 2 }))} (10% ticket cancellation fee: ₹${escapeHtml(cancellation.fee.toLocaleString('en-IN', { maximumFractionDigits: 2 }))})</small>
+                                </div>` : '')}
                                 <span style="font-size: 0.75rem; color: var(--text-muted); font-weight: 600;">BOOKING ID: #${bookingId}</span>
                             </div>
                         </div>
@@ -311,13 +382,13 @@
                 return;
             }
 
+            await refreshWaitlistUpdates(true);
+
             showLoading('bookings-list');
             try {
                 const bookings = await BookingAPI.getByUser(user.id);
                 if (!Array.isArray(bookings)) throw new Error('Booking history response is invalid.');
-                const visible = bookings
-                    .filter(booking => String(booking.status || '').toUpperCase() !== 'CANCELLED')
-                    .sort((a, b) => new Date(b.bookedAt || 0) - new Date(a.bookedAt || 0));
+                const visible = bookings.sort((a, b) => new Date(b.bookedAt || 0) - new Date(a.bookedAt || 0));
 
                 if (!visible.length) {
                     showEmpty('bookings-list', 'No bookings yet. Go book some movies!');
@@ -339,6 +410,17 @@
             if (button.hasAttribute('data-cancel-booking')) cancelBooking(button.dataset.cancelBooking);
         });
 
+        document.getElementById('bookings-list').addEventListener('change', event => {
+            const checkbox = event.target.closest('input[data-cancel-seat]');
+            if (!checkbox) return;
+            const button = document.querySelector(`[data-cancel-booking="${checkbox.dataset.cancelSeat}"]`);
+            if (!button) return;
+            const count = document.querySelectorAll(`input[data-cancel-seat="${checkbox.dataset.cancelSeat}"]:checked`).length;
+            button.disabled = count === 0;
+            button.style.opacity = count ? '1' : '0.55';
+            button.innerHTML = `<i class="fa-solid fa-trash-can"></i> Cancel ${count || 'Selected'} Seat${count === 1 ? '' : 's'}`;
+        });
+
         document.getElementById('ticket-modal').addEventListener('click', event => {
             if (event.target.id === 'ticket-modal' || event.target.closest('[data-close-ticket]')) closeTicketModal();
             const downloadButton = event.target.closest('[data-modal-download-ticket]');
@@ -351,17 +433,48 @@
         });
 
         async function cancelBooking(id) {
-            if (!confirm('Cancel this booking? A cancellation fee will be deducted, and the remaining eligible amount will be requested as a refund.')) return;
+            const booking = getBookingById(id);
+            if (!booking || String(booking.status || '').toUpperCase() !== 'CONFIRMED') return;
+            const selected = [...document.querySelectorAll(`input[data-cancel-seat="${id}"]:checked`)];
+            const seatIds = selected.map(input => Number(input.value));
+            if (!seatIds.length) {
+                showToast('Select at least one seat to cancel.', 'info');
+                return;
+            }
+            const fare = Number(booking.show?.ticketPrice || 0) * seatIds.length;
+            const allActiveSeatsSelected = Array.isArray(booking.seats) && seatIds.length === booking.seats.length;
+            const refundEstimate = allActiveSeatsSelected
+                ? Math.max(0, Number(booking.totalPrice || 0) - fare * 0.10)
+                : fare * 0.90;
+            const seatNames = selected.map(input => input.parentElement.textContent.trim()).join(', ');
+            if (!confirm(`Cancel seat${seatIds.length === 1 ? '' : 's'} ${seatNames}? A 10% fee will be deducted from the selected ticket fare. Estimated refund: ₹${refundEstimate.toLocaleString('en-IN', { maximumFractionDigits: 2 })}.`)) return;
             try {
-                await BookingAPI.cancel(id);
-                showToast('Booking cancelled. The eligible refund, after the cancellation fee, has been requested.', 'success');
-                loadBookings();
+                await verifyWaitlistBackend();
+                const previousRefund = Number(booking.refundAmount || 0);
+                const cancelledBooking = await BookingAPI.cancel(id, seatIds);
+                const remainingSeats = Array.isArray(cancelledBooking?.seats) ? cancelledBooking.seats : [];
+                if (!Array.isArray(booking.seats) || remainingSeats.length !== booking.seats.length - seatIds.length) {
+                    showToast('The backend did not confirm a partial seat cancellation. Please refresh and check this booking before trying again.', 'error');
+                    await loadBookings();
+                    return;
+                }
+                const index = currentBookings.findIndex(item => String(item.id) === String(id));
+                if (index !== -1) currentBookings[index] = cancelledBooking;
+                document.getElementById('bookings-list').innerHTML = currentBookings.map(formatBookingCard).join('');
+                const refundAmount = Math.max(0, Number(cancelledBooking.refundAmount || 0) - previousRefund)
+                    .toLocaleString('en-IN', { maximumFractionDigits: 2 });
+                showToast(`Selected seat${seatIds.length === 1 ? '' : 's'} cancelled. Refund of ₹${refundAmount} initiated after the 10% fee.`, 'success');
             } catch (e) {
-                showToast(e.message || 'Could not cancel booking', 'error');
+                if (e.status === 404) {
+                    showToast('This backend does not support partial cancellation yet. No cancellation request was sent. The updated feature1 backend must be running.', 'error');
+                } else {
+                    showToast(e.message || 'Could not cancel booking', 'error');
+                }
             }
         }
 
         loadBookings();
+        window.setInterval(() => refreshWaitlistUpdates(false), 15000);
     </script>
 </body>
 </html>

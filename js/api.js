@@ -112,19 +112,24 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = API_TIMEOUT_MS) {
 }
 
 function parseApiError(res, rawBody, fallbackText) {
+    const makeError = (message) => {
+        const error = new Error(message);
+        if (res?.status) error.status = res.status;
+        return error;
+    };
     if (!res || typeof res.ok === 'boolean' && !res.ok) {
         const statusText = res && res.statusText ? res.statusText : 'Request failed';
         if (rawBody) {
             try {
                 const errJson = JSON.parse(rawBody);
                 const msg = errJson.message || errJson.error || errJson.errorMessage || errJson.Message || JSON.stringify(errJson);
-                if (msg) return new Error(msg);
+                if (msg) return makeError(msg);
             } catch {
                 // Fall through to raw text below.
             }
-            if (rawBody.trim()) return new Error(rawBody.trim());
+            if (rawBody.trim()) return makeError(rawBody.trim());
         }
-        return new Error(fallbackText || statusText || 'Request failed');
+        return makeError(fallbackText || statusText || 'Request failed');
     }
     return null;
 }
@@ -265,8 +270,18 @@ const BookingAPI = {
     getAll: () => apiGet('/bookings'),
     getByUser: (userId) => apiGet(`/bookings/user/${userId}`),
     getAvailableSeats: (showId) => apiGet(`/bookings/show/${showId}/available-seats`),
-    cancel: (id) => apiPost(`/bookings/${id}/cancel`, {})
+    cancel: (id, seatIds) => apiPost(`/bookings/${id}/cancel`, { seatIds })
 };
+
+const WaitlistAPI = {
+    join: (data) => apiPost('/waitlist', data),
+    getMine: () => apiGet('/waitlist/mine')
+};
+
+async function verifyWaitlistBackend() {
+    const entries = await WaitlistAPI.getMine();
+    if (!Array.isArray(entries)) throw new Error('This backend does not support the waitlist feature yet.');
+}
 
 const PaymentAPI = {
     createOrder: (data) => apiPost('/payment/create-order', data),
