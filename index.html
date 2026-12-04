@@ -27,11 +27,17 @@
     </div>
 
     <!-- HERO -->
-    <section class="hero">
+    <section class="hero" aria-label="Featured movies">
       <div class="hero-slideshow" id="hero-slideshow"></div>
+      <img class="hero-feature-image" id="hero-feature-image" alt="" aria-hidden="true" />
+      <div class="hero-shade" aria-hidden="true"></div>
+      <div class="hero-layout">
       <div class="hero-content">
-        <h1>Your <span>Entertainment</span> Starts Here</h1>
-        <p>Book movie tickets for the latest blockbuster shows in your city</p>
+        <span class="hero-kicker" id="hero-kicker">NOW SHOWING</span>
+        <h1 id="hero-title">Your Entertainment Starts Here</h1>
+        <p id="hero-description">Book movie tickets for the latest blockbuster shows in your city</p>
+        <div class="hero-meta" id="hero-meta" aria-live="polite"></div>
+        <a class="btn btn-primary hero-cta" id="hero-cta" href="pages/movies.html">Explore Movies</a>
         <div class="search-bar">
           <input
             type="text"
@@ -41,6 +47,8 @@
           />
           <button class="btn btn-primary" onclick="searchMovies()">Search</button>
         </div>
+      </div>
+      <div class="hero-thumbnails" id="hero-thumbnails" aria-label="Featured movie carousel"></div>
       </div>
     </section>
 
@@ -61,6 +69,7 @@
       let heroSlideTimer = null;
       let heroSlideIndex = 0;
       let currentHeroMovie = null;
+      let currentHeroSlides = [];
       let heroRequestId = 0;
       const fallbackHeroPhotos = [
         "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?auto=format&fit=crop&w=1600&q=80",
@@ -113,6 +122,9 @@
         currentHeroMovie = null;
         document.getElementById("hero-slideshow").style.backgroundImage = "none";
         document.getElementById("hero-slideshow").dataset.heroMovieId = "";
+          document.getElementById("hero-feature-image").removeAttribute("src");
+        document.getElementById("hero-thumbnails").replaceChildren();
+        document.getElementById("hero-cta").style.display = "none";
         document.documentElement.style.setProperty("--hero-img", "none");
         document.documentElement.style.removeProperty("--search-bg-image");
         showLoading("movies-grid");
@@ -241,11 +253,15 @@
 
         if (heroSlideTimer) clearInterval(heroSlideTimer);
         heroSlideIndex = 0;
+        currentHeroSlides = heroSlides;
 
         if (heroSlides.length === 0) {
           currentHeroMovie = null;
           heroBg.style.backgroundImage = "none";
           heroBg.dataset.heroMovieId = "";
+          document.getElementById("hero-feature-image").removeAttribute("src");
+          document.getElementById("hero-thumbnails").replaceChildren();
+          document.getElementById("hero-cta").style.display = "none";
           document.documentElement.style.setProperty("--hero-img", "none");
           document.documentElement.style.removeProperty("--search-bg-image");
           return;
@@ -254,26 +270,84 @@
         if (hero && !hero.dataset.clickBound) {
           hero.dataset.clickBound = "true";
           hero.addEventListener("click", (event) => {
-            if (event.target.closest(".search-bar") || !currentHeroMovie?.id) return;
-            const clickedSlide = event.target.closest("[data-hero-movie-id]");
-            const movieId = clickedSlide?.dataset.heroMovieId || currentHeroMovie.id;
-            window.location.href = `pages/movie-detail.html?id=${movieId}`;
+            const thumbnail = event.target.closest("[data-hero-thumbnail]");
+            if (thumbnail) {
+              event.preventDefault();
+              event.stopPropagation();
+              showHeroSlide(Number(thumbnail.dataset.heroThumbnail));
+              if (heroSlideTimer) clearInterval(heroSlideTimer);
+              heroSlideTimer = setInterval(() => showHeroSlide((heroSlideIndex + 1) % currentHeroSlides.length), 6000);
+              return;
+            }
+            if (event.target.closest(".search-bar, .hero-cta") || !currentHeroMovie?.id) return;
+            window.location.href = `pages/movie-detail.html?id=${encodeURIComponent(currentHeroMovie.id)}`;
           });
         }
 
-        const showPoster = () => {
-          const slide = heroSlides[heroSlideIndex];
-          const imageUrl = slide.imageUrl;
-          currentHeroMovie = slide.movie;
-          heroBg.style.backgroundImage = `url("${imageUrl}")`;
-          heroBg.dataset.heroMovieId = slide.movie?.id || "";
-          document.documentElement.style.setProperty("--hero-img", `url("${imageUrl}")`);
-          document.documentElement.style.setProperty("--search-bg-image", `url("${imageUrl}")`);
-          heroSlideIndex = (heroSlideIndex + 1) % heroSlides.length;
-        };
+        const thumbnails = document.getElementById("hero-thumbnails");
+        thumbnails.replaceChildren();
+        heroSlides.forEach((slide, index) => {
+          if (!slide.movie) return;
+          const thumbnail = document.createElement("button");
+          thumbnail.type = "button";
+          thumbnail.className = "hero-thumbnail";
+          thumbnail.dataset.heroThumbnail = String(index);
+          thumbnail.setAttribute("aria-label", `Show ${slide.movie.title || "featured movie"}`);
+          thumbnail.title = slide.movie.title || "Featured movie";
+          const image = document.createElement("img");
+          image.src = slide.imageUrl;
+          image.alt = "";
+          image.loading = "lazy";
+          image.referrerPolicy = "no-referrer";
+          thumbnail.appendChild(image);
+          thumbnails.appendChild(thumbnail);
+        });
 
-        showPoster();
-        heroSlideTimer = setInterval(showPoster, 4000);
+        showHeroSlide(0);
+        heroSlideTimer = setInterval(() => showHeroSlide((heroSlideIndex + 1) % currentHeroSlides.length), 6000);
+      }
+
+      function showHeroSlide(index) {
+        if (!currentHeroSlides.length) return;
+        heroSlideIndex = ((index % currentHeroSlides.length) + currentHeroSlides.length) % currentHeroSlides.length;
+        const slide = currentHeroSlides[heroSlideIndex];
+        const heroBg = document.getElementById("hero-slideshow");
+        const imageUrl = slide.imageUrl;
+        currentHeroMovie = slide.movie;
+        heroBg.style.backgroundImage = `url("${imageUrl}")`;
+        heroBg.dataset.heroMovieId = slide.movie?.id || "";
+        const featureImage = document.getElementById("hero-feature-image");
+        featureImage.src = imageUrl;
+        featureImage.alt = slide.movie?.title ? `${slide.movie.title} poster` : "Featured movie";
+
+        const title = document.getElementById("hero-title");
+        const description = document.getElementById("hero-description");
+        const kicker = document.getElementById("hero-kicker");
+        const meta = document.getElementById("hero-meta");
+        const cta = document.getElementById("hero-cta");
+        if (slide.movie) {
+          title.textContent = slide.movie.title || "Now Showing";
+          description.textContent = slide.movie.description || "Book tickets now and enjoy the movie on the big screen.";
+          kicker.textContent = "NOW SHOWING";
+          meta.textContent = [slide.movie.genre, slide.movie.language, slide.movie.rating ? `${slide.movie.rating} \u2605` : ""]
+            .filter(Boolean).join("  \u2022  ");
+          cta.href = `pages/movie-detail.html?id=${encodeURIComponent(slide.movie.id)}`;
+          cta.textContent = "Book Tickets";
+          cta.style.display = "inline-flex";
+        } else {
+          title.textContent = "Your Entertainment Starts Here";
+          description.textContent = "Book movie tickets for the latest blockbuster shows in your city";
+          kicker.textContent = "BOOKMYSHOW";
+          meta.textContent = "Movies  \u2022  Shows  \u2022  Entertainment";
+          cta.href = "pages/movies.html";
+          cta.textContent = "Explore Movies";
+          cta.style.display = "inline-flex";
+        }
+        document.querySelectorAll(".hero-thumbnail").forEach((thumbnail) => {
+          thumbnail.classList.toggle("active", Number(thumbnail.dataset.heroThumbnail) === heroSlideIndex);
+        });
+        document.documentElement.style.setProperty("--hero-img", `url("${imageUrl}")`);
+        document.documentElement.style.setProperty("--search-bg-image", `url("${imageUrl}")`);
       }
 
       function searchMovies() {

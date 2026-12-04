@@ -44,10 +44,9 @@
         let currentBookings = [];
         let ticketReturnFocus = null;
         let bookingExpiryTimer = null;
-        let knownWaitlistStatuses = new Map();
         let waitlistBackendUnavailable = false;
 
-        async function refreshWaitlistUpdates(announce = false) {
+        async function refreshWaitlistUpdates() {
             const user = getLoggedInUser();
             if (!user || user.role?.toLowerCase() === 'admin' || waitlistBackendUnavailable) return;
             try {
@@ -72,16 +71,6 @@
                     ${waiting.map(entry => `<div style="padding:0.85rem 1rem; margin-bottom:0.75rem; border:1px solid var(--border-subtle); border-radius:var(--radius-md); color:var(--text-muted);">
                         Waitlist: ${escapeHtml(entry.movieTitle || 'Movie')} — ${escapeHtml(entry.showDate || '')} at ${escapeHtml(entry.startTime || '')}. We’ll notify you if seats become available.
                     </div>`).join('')}` : '';
-                entries.forEach(entry => {
-                    const id = String(entry.id);
-                    const previousStatus = knownWaitlistStatuses.get(id);
-                    if (!announce && previousStatus === 'WAITING' && entry.status === 'NOTIFIED') {
-                        showToast(`Seats are now available for ${entry.movieTitle || 'your show'}. Check your email too.`, 'success');
-                    } else if (!announce && previousStatus === 'NOTIFIED' && entry.status === 'UNAVAILABLE') {
-                        showToast(`The offered seats for ${entry.movieTitle || 'your show'} were booked by another customer.`, 'error');
-                    }
-                    knownWaitlistStatuses.set(id, entry.status);
-                });
             } catch (error) {
                 if (isWaitlistEndpointMissing(error)) {
                     waitlistBackendUnavailable = true;
@@ -463,7 +452,7 @@
                 return;
             }
 
-            await refreshWaitlistUpdates(true);
+            await refreshWaitlistUpdates();
 
             showLoading('bookings-list');
             try {
@@ -579,7 +568,7 @@
         }
 
         loadBookings();
-        window.setInterval(() => refreshWaitlistUpdates(false), 15000);
+        window.setInterval(refreshWaitlistUpdates, 15000);
     </script>
 </body>
 </html>

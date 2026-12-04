@@ -515,6 +515,7 @@
 
         async function joinShowWaitlist() {
             if (!currentShow?.id) return;
+            enableWaitlistBrowserNotifications();
             const button = document.querySelector('#waitlist-panel button');
             if (button) button.disabled = true;
             try {

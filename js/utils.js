@@ -41,6 +41,79 @@ function showToast(message, type = 'info') {
     setTimeout(() => toast.remove(), 4000);
 }
 
+// Ask from the Join Waitlist click handler so browsers treat this as a user gesture.
+function enableWaitlistBrowserNotifications() {
+    if (!('Notification' in window) || Notification.permission !== 'default') return;
+    Notification.requestPermission().then(permission => {
+        if (permission === 'granted') {
+            showToast('Browser alerts are enabled for waitlist seat updates.', 'success');
+        }
+    }).catch(error => console.warn('Could not request browser notification permission.', error));
+}
+
+function startWaitlistNotificationPolling() {
+    if (typeof WaitlistAPI === 'undefined' || typeof getLoggedInUser !== 'function') return;
+    let polling = false;
+    let endpointUnavailable = false;
+
+    const poll = async () => {
+        const user = getLoggedInUser();
+        if (!user || user.role?.toLowerCase() === 'admin' || polling || endpointUnavailable) return;
+        polling = true;
+        try {
+            const entries = await WaitlistAPI.getMine();
+            if (!Array.isArray(entries)) return;
+
+            const key = `bms_waitlist_statuses_${user.id}`;
+            let known = {};
+            try { known = JSON.parse(localStorage.getItem(key) || '{}'); } catch (_) { known = {}; }
+            let changed = false;
+
+            entries.forEach(entry => {
+                const id = String(entry.id);
+                const previous = known[id];
+                const available = entry.status === 'NOTIFIED' && previous !== 'NOTIFIED';
+                const taken = entry.status === 'UNAVAILABLE' && previous === 'NOTIFIED';
+                if (available || taken) {
+                    const title = available ? 'Waitlist seats are available' : 'Waitlist seats are no longer available';
+                    const message = available
+                        ? `${entry.movieTitle || 'Your movie'}: seats opened for ${entry.showDate || 'your show'} at ${entry.startTime || ''}. Book promptly.`
+                        : `${entry.movieTitle || 'Your movie'}: another customer booked the offered seats.`;
+                    const movieUrl = entry.movieId ? `pages/movie-detail.html?id=${encodeURIComponent(entry.movieId)}` : 'pages/bookings.html';
+
+                    if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+                        const notification = new Notification(title, { body: message, tag: `bms-waitlist-${id}` });
+                        notification.onclick = () => {
+                            window.focus();
+                            window.location.href = movieUrl;
+                        };
+                    } else if (typeof showToast === 'function') {
+                        showToast(message, available ? 'success' : 'error');
+                    }
+                }
+                if (known[id] !== entry.status) changed = true;
+                known[id] = entry.status;
+            });
+
+            if (changed) localStorage.setItem(key, JSON.stringify(known));
+        } catch (error) {
+            if (isWaitlistEndpointMissing(error)) endpointUnavailable = true;
+            else console.warn('Waitlist notification check failed:', error);
+        } finally {
+            polling = false;
+        }
+    };
+
+    poll();
+    window.setInterval(poll, 15000);
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', startWaitlistNotificationPolling, { once: true });
+} else {
+    startWaitlistNotificationPolling();
+}
+
 // ===== SESSION (localStorage) =====
 function setLoggedInUser(user) {
     const { accessToken, ...profile } = user || {};
