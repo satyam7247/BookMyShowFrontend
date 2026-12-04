@@ -44,7 +44,7 @@
         let currentBookings = [];
         let ticketReturnFocus = null;
         let bookingExpiryTimer = null;
-        let knownWaitlistNotifications = new Set();
+        let knownWaitlistStatuses = new Map();
         let waitlistBackendUnavailable = false;
 
         async function refreshWaitlistUpdates(announce = false) {
@@ -54,6 +54,7 @@
                 const entries = await WaitlistAPI.getMine();
                 if (!Array.isArray(entries)) return;
                 const notified = entries.filter(entry => entry.status === 'NOTIFIED');
+                const unavailable = entries.filter(entry => entry.status === 'UNAVAILABLE');
                 const waiting = entries.filter(entry => entry.status === 'WAITING');
                 const panel = document.getElementById('waitlist-updates');
                 panel.style.display = entries.length ? 'block' : 'none';
@@ -63,13 +64,24 @@
                         <div>${escapeHtml(entry.theater || 'Cinema')} — ${escapeHtml(entry.screen || 'Screen')}, ${escapeHtml(entry.showDate || '')} at ${escapeHtml(entry.startTime || '')}.</div>
                         ${entry.movieId ? `<a class="btn btn-sm btn-primary" style="display:inline-flex; margin-top:0.65rem;" href="movie-detail.html?id=${encodeURIComponent(entry.movieId)}">Choose seats</a>` : ''}
                     </div>`).join('')}
+                    ${unavailable.map(entry => `<div style="padding:1rem; margin-bottom:0.75rem; border:1px solid var(--danger); border-radius:var(--radius-md); color:var(--danger);">
+                        <strong>The offered seats for ${escapeHtml(entry.movieTitle || 'your show')} are no longer available.</strong>
+                        <div>Another customer booked them. Check the show for other available seats.</div>
+                        ${entry.movieId ? `<a class="btn btn-sm btn-outline" style="display:inline-flex; margin-top:0.65rem;" href="movie-detail.html?id=${encodeURIComponent(entry.movieId)}">Check seats</a>` : ''}
+                    </div>`).join('')}
                     ${waiting.map(entry => `<div style="padding:0.85rem 1rem; margin-bottom:0.75rem; border:1px solid var(--border-subtle); border-radius:var(--radius-md); color:var(--text-muted);">
                         Waitlist: ${escapeHtml(entry.movieTitle || 'Movie')} — ${escapeHtml(entry.showDate || '')} at ${escapeHtml(entry.startTime || '')}. We’ll notify you if seats become available.
                     </div>`).join('')}` : '';
-                const fresh = notified.filter(entry => !knownWaitlistNotifications.has(String(entry.id)));
-                fresh.forEach(entry => knownWaitlistNotifications.add(String(entry.id)));
-                if (!announce) fresh.forEach(entry => showToast(`Seats are now available for ${entry.movieTitle || 'your show'}.`, 'success'));
-                if (announce) notified.forEach(entry => knownWaitlistNotifications.add(String(entry.id)));
+                entries.forEach(entry => {
+                    const id = String(entry.id);
+                    const previousStatus = knownWaitlistStatuses.get(id);
+                    if (!announce && previousStatus === 'WAITING' && entry.status === 'NOTIFIED') {
+                        showToast(`Seats are now available for ${entry.movieTitle || 'your show'}. Check your email too.`, 'success');
+                    } else if (!announce && previousStatus === 'NOTIFIED' && entry.status === 'UNAVAILABLE') {
+                        showToast(`The offered seats for ${entry.movieTitle || 'your show'} were booked by another customer.`, 'error');
+                    }
+                    knownWaitlistStatuses.set(id, entry.status);
+                });
             } catch (error) {
                 if (isWaitlistEndpointMissing(error)) {
                     waitlistBackendUnavailable = true;
