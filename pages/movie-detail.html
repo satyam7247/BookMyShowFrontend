@@ -4,6 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Movie Details & Ticket Booking - BookMyShow</title>
+    <link rel="preconnect" href="https://checkout.razorpay.com" crossorigin>
+    <link rel="preload" href="https://checkout.razorpay.com/v1/checkout.js" as="script" crossorigin>
         <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
     <link rel="stylesheet" href="css/style.css">
 </head>
@@ -234,7 +236,6 @@
     <script src="../js/payment-config.js"></script>
     <script src="../js/api.js"></script>
     <script src="../js/utils.js"></script>
-    <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
     <script>
         const params = new URLSearchParams(window.location.search);
         const movieId = params.get('id');
@@ -632,13 +633,35 @@
             }
         }
 
+        let razorpayCheckoutPromise;
+        function loadRazorpayCheckout() {
+            if (typeof window.Razorpay !== 'undefined') return Promise.resolve();
+            if (!razorpayCheckoutPromise) {
+                razorpayCheckoutPromise = new Promise((resolve, reject) => {
+                    const script = document.createElement('script');
+                    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+                    script.async = true;
+                    script.crossOrigin = 'anonymous';
+                    script.onload = () => typeof window.Razorpay !== 'undefined'
+                        ? resolve()
+                        : reject(new Error('Razorpay checkout could not be loaded. Please try again.'));
+                    script.onerror = () => reject(new Error('Razorpay checkout could not be loaded. Please try again.'));
+                    document.head.appendChild(script);
+                });
+            }
+            return razorpayCheckoutPromise;
+        }
+
+        // Load the checkout SDK while the user selects seats, before they press Pay.
+        loadRazorpayCheckout().catch(() => {});
+
         async function openRazorpayCheckout(user) {
             const confirmBtn = document.getElementById('confirm-btn');
             try {
-                const paymentOrder = await PaymentAPI.createOrder(buildBookingPaymentRequest(user));
-                if (typeof Razorpay === 'undefined') {
-                    throw new Error('Razorpay checkout could not be loaded. Please try again.');
-                }
+                const [paymentOrder] = await Promise.all([
+                    PaymentAPI.createOrder(buildBookingPaymentRequest(user)),
+                    loadRazorpayCheckout()
+                ]);
 
                 const options = {
                     key: paymentOrder.keyId,
