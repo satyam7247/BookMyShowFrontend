@@ -433,7 +433,7 @@ button, input, select, textarea {
     padding: 3rem 1.25rem;
     text-align: center;
     overflow: hidden;
-    min-height: 520px; /* Height thodi aur badhai */
+    min-height: 520px;
     display: flex;
     align-items: center;
     justify-content: center;
