@@ -286,6 +286,12 @@ async function verifyWaitlistBackend() {
     if (!Array.isArray(entries)) throw new Error('This backend does not support the waitlist feature yet.');
 }
 
+function isWaitlistEndpointMissing(error) {
+    const message = String(error?.message || '').toLowerCase();
+    return (error?.status === 404 || error?.status === 500)
+        && /no static resource.*waitlist|no handler.*waitlist/.test(message);
+}
+
 const PaymentAPI = {
     createOrder: (data) => apiPost('/payment/create-order', data),
     verify: (data) => apiPost('/payment/verify', data)
